@@ -3,8 +3,56 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
+
+/// Puts a whole file at `path`: a new file beside it, renamed over it, so nobody reads half a
+/// snapshot and a write that fails leaves the old one. The permissions of a replaced file stay, and
+/// so does a link at `path`: the file it leads to is replaced. What is no file (`/dev/stdout`, a
+/// pipe) is written into.
+pub(crate) fn write_whole(path: &str, bytes: &[u8]) -> std::io::Result<()> {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let path = behind_links(Path::new(path))?;
+    let old = std::fs::symlink_metadata(&path).ok();
+    if old.as_ref().is_some_and(|meta| !meta.is_file()) {
+        return File::options().write(true).open(&path)?.write_all(bytes);
+    }
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    let beside = path.with_file_name(format!(".snapshot-{}-{count}", std::process::id()));
+    let written = (|| {
+        let mut file = File::options().write(true).create_new(true).open(&beside)?;
+        file.write_all(bytes)?;
+        if let Some(old) = old {
+            file.set_permissions(old.permissions())?;
+        }
+        file.sync_all()?;
+        std::fs::rename(&beside, &path)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&beside);
+    }
+    written
+}
+
+/// What a write to `path` would reach: `path`, or what the links there lead to. It may be missing.
+fn behind_links(path: &Path) -> std::io::Result<PathBuf> {
+    let mut at = path.to_path_buf();
+    for _ in 0..40 {
+        match std::fs::symlink_metadata(&at) {
+            Ok(found) if found.file_type().is_symlink() => {
+                let to = std::fs::read_link(&at)?;
+                // a relative link is read from its own directory
+                at = at.parent().unwrap_or(Path::new("")).join(to);
+            }
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+            _ => return Ok(at),
+        }
+    }
+    let text = format!("`{}` leads through too many links", path.display());
+    Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, text))
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct CommandChainSnapshot {
@@ -50,9 +98,7 @@ impl CommandChainSnapshot {
     }
     pub fn save(&self, path: &str) -> std::io::Result<()> {
         let json = serde_json::to_string_pretty(self).unwrap();
-        let mut file = File::create(path)?;
-        file.write_all(json.as_bytes())?;
-        Ok(())
+        write_whole(path, json.as_bytes())
     }
 
     /// The snapshot in the file at `path`; a file that does not hold one is

@@ -32,6 +32,8 @@
 - a line break in a comment or a section title began a line that runs. it stays a comment.
 - a stage written `[stages.remote.add]` was not found and its values were dropped; `path` words that are not strings were dropped. the first is read, the second is an error. a config without `program` is `MissingStage`.
 - script_configs/git_full_extractor.toml used a `git` step this crate does not have, and could not be read.
+- `CommandChainSnapshot::save`, `save_snapshot` and `save_snapshot2` put a whole new file in the place of the old one, which keeps its permissions, and a link at the path stays; a write that is interrupted leaves the old snapshot. They wrote into the old file.
+- The message of `ConfigError` has no line ends behind it.
 
 ### what's new
 
