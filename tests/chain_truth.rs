@@ -208,3 +208,66 @@ fn lines_that_cannot_go_on_are_rolled_back_too() {
     assert_eq!(ran, ["install", "next", "restore"], "what ran is undone");
     assert!(error.contains("no step nowhere to jump to"), "{error}");
 }
+
+fn looping(id: &str, times: usize) -> LineChain {
+    let again = ExitStatusPolicy::new().with_rule(ExitStatusRule::rejected_code(75, ExitDisposition::JumpTo("0".into()), "again"));
+    (0..times).fold(LineChain::new(id), |chain, n| chain.then(&n.to_string(), &CommandPreview::new("try".into(), vec![]), again.clone()))
+}
+
+#[test]
+fn a_chain_goes_back_as_often_as_four_times_its_length() {
+    for length in [1, 3] {
+        let chain = looping("retry", length);
+        assert_eq!(chain.steps().len(), length);
+        // every step asks for the first again: it is walked four times the length, and the last of those may end it
+        let mut walked = 0;
+        let ends = chain.walk(|_| { walked += 1; Some(if walked < 4 * length { 75 } else { 1 }) }).unwrap();
+        assert_eq!((ends.len(), walked), (4 * length, 4 * length));
+        let mut walked = 0;
+        let error = chain.walk(|_| { walked += 1; Some(75) }).unwrap_err();
+        assert_eq!((error, walked), (format!("retry: the chain walked {} steps and did not end", 4 * length), 4 * length));
+    }
+}
+
+#[test]
+fn a_hold_failed_only_when_its_last_line_stopped_on_a_refused_status() {
+    let ends = |rule: ExitStatusRule, code| {
+        let lines = LineChain::new("l").then("a", &CommandPreview::new("a".into(), vec![]), ExitStatusPolicy::new().with_rule(rule));
+        let hold = Hold::new("h", busy_for(0), lines).rollback(lines_of("r"));
+        assert!(hold.rollback_lines().is_some_and(|r| r.id == "r"));
+        let walked = hold.walk(&mut |_| Some(code)).unwrap();
+        (walked.failed(), walked.rolled_back.len())
+    };
+    assert_eq!(ends(ExitStatusRule::accepted_code(0, ExitDisposition::Stop, "enough"), 0), (false, 0), "it stopped and all was well");
+    assert_eq!(ends(ExitStatusRule::rejected_code(1, ExitDisposition::Continue, "never mind"), 1), (false, 0), "it was told to go on");
+    assert_eq!(ends(ExitStatusRule::rejected_code(2, ExitDisposition::Continue, "never mind"), 1), (true, 1));
+}
+
+fn lines_of(id: &str) -> LineChain {
+    lines(id, &["undo"])
+}
+
+#[test]
+fn an_error_says_how_the_rollback_went() {
+    let hold = Hold::new("h", busy_for(0), looping("l", 1)).rollback(lines_of("r"));
+    let error = |undo| hold.walk(&mut |op| Some(if op.program == "undo" { undo } else { 75 })).unwrap_err();
+    assert_eq!(error(0), "l: the chain walked 4 steps and did not end; rolled back");
+    assert_eq!(error(1), "l: the chain walked 4 steps and did not end; its rollback failed too");
+    let none = Hold::new("h", busy_for(0), looping("l", 1));
+    assert_eq!(none.walk(&mut |_| Some(75)).unwrap_err(), "l: the chain walked 4 steps and did not end");
+}
+
+#[test]
+fn a_lock_that_cannot_be_opened_is_a_failure_and_not_an_absence() {
+    let dir = folder("lock");
+    let file = dir.join("file");
+    std::fs::write(&file, "").unwrap();
+    let under = xccute::LockFile::new(file.join("under-a-file"));
+    let walked = Hold::new("h", under.clone(), lines_of("l")).walk(&mut |_| panic!("nothing runs")).unwrap();
+    assert!(matches!(&walked.state, HoldState::Failed { why } if why.contains("under-a-file")), "{:?}", walked.state);
+    assert!(walked.failed());
+
+    let lock = xccute::LockFile::new(&file);
+    let held = lock.try_take().unwrap();
+    assert_eq!(format!("{held:?} {:?} {:?}", lock.try_take().unwrap(), xccute::LockFile::new(dir.join("no")).try_take().unwrap()), "Held Busy Absent");
+}

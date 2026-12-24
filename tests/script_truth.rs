@@ -134,3 +134,15 @@ fn a_path_word_that_is_no_text_is_refused() {
     assert!(nested("path = ['remote']").is_err());
     assert!(matches!(nested("program = 'git'\npath = ['typo']"), Err(ConfigError::UnknownStage { key }) if key == "git:typo"));
 }
+
+#[test]
+fn a_config_that_is_refused_says_why() {
+    use std::error::Error;
+    let said = |config| nested(config).unwrap_err().to_string();
+    assert_eq!(said("path = ['remote']"), "the config has no `program`");
+    assert_eq!(said("program = 'git'\npath = ['typo']"), "`git:typo` is not registered");
+    assert_eq!(said("program = 'svn'"), "`program:svn` is not registered");
+    let number = nested("program = 'git'\npath = ['remote', 3]").unwrap_err();
+    assert!(number.to_string().contains("path[1] is not a string but of type integer"), "{number}");
+    assert!(number.source().is_some_and(|e| e.is::<toml::de::Error>()));
+}

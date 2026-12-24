@@ -142,21 +142,9 @@ impl ScriptBuilder {
     
     /// The same as [`ScriptBuilder::run`].
     pub fn run_traditional(&self) -> io::Result<()> {
-        for line in &self.lines {
-            if line.trim().is_empty() || line.trim_start().starts_with('#') {
-                continue;
-            }
-            let status = Command::new("sh")
-                .arg("-c")
-                .arg(line)
-                .status()?;
-            if !status.success() {
-                eprintln!("Command failed: {}", line);
-            }
-        }
-        Ok(())
+        self.run()
     }
-    
+
     /// Each line that is not empty or a comment run by a shell of its own
     /// (`sh -c LINE`): a `cd` or an `export` does not reach the next line, and
     /// an [`ScriptBuilder::if_block`] is several lines and does not run this

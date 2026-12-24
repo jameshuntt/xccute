@@ -124,7 +124,7 @@ impl NestedRegistry {
         // stages = { program = {...}, remote = {...}, remote.add = {...} }
 
         let not_text = |what: String, value: &toml::Value| {
-            ConfigError::Toml(serde::de::Error::custom(format!("{what} is a {}, not a string", value.type_str())))
+            ConfigError::Toml(serde::de::Error::custom(format!("{what} is not a string but of type {}", value.type_str())))
         };
 
         let program = match cfg.get("program") {
@@ -139,7 +139,7 @@ impl NestedRegistry {
                 .enumerate()
                 .map(|(at, word)| word.as_str().map(str::to_owned).ok_or_else(|| not_text(format!("path[{at}]"), word)))
                 .collect::<Result<_, _>>()?,
-            Some(value) => return Err(ConfigError::Toml(serde::de::Error::custom(format!("path is a {}, not an array", value.type_str())))),
+            Some(value) => return Err(ConfigError::Toml(serde::de::Error::custom(format!("path is not an array but of type {}", value.type_str())))),
         };
 
         let stages = cfg.get("stages").cloned().unwrap_or_else(|| toml::Value::Table(Default::default()));
