@@ -48,6 +48,13 @@ pub struct StageFactory<T> {
     _phantom: std::marker::PhantomData<T>,
 }
 
+/// The stage it makes.
+impl<T> std::fmt::Debug for StageFactory<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "StageFactory<{}>", std::any::type_name::<T>())
+    }
+}
+
 impl<T> Default for StageFactory<T> {
     fn default() -> Self {
         Self::new()
@@ -80,6 +87,15 @@ pub trait StageDecl: Send + Sync + 'static {
 pub struct NestedRegistry {
     // program -> stage_key -> factory
     programs: HashMap<String, HashMap<String, Box<dyn DynStageFactory>>>,
+}
+
+/// The keys registered, by program, in order.
+impl std::fmt::Debug for NestedRegistry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let programs: std::collections::BTreeMap<_, std::collections::BTreeSet<_>> =
+            self.programs.iter().map(|(program, stages)| (program, stages.keys().collect())).collect();
+        f.debug_struct("NestedRegistry").field("programs", &programs).finish()
+    }
 }
 
 impl Default for NestedRegistry {

@@ -9,6 +9,13 @@ pub struct NestedCommand {
     stages: Vec<Box<dyn ShellFragment>>,
 }
 
+/// The program and how many stages.
+impl std::fmt::Debug for NestedCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NestedCommand").field("program", &self.program).field("stages", &self.stages.len()).finish()
+    }
+}
+
 impl NestedCommand {
     pub fn new(program: impl Into<String>) -> Self {
         Self { program: program.into(), stages: Vec::new() }

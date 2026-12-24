@@ -2,6 +2,13 @@
 
 ## 0.3.2 (unreleased)
 
+### Added
+
+- `Debug` for `CommandChain`, `CommandStep`, `NestedCommand`, `NestedRegistry`, `StageFactory`,
+  `CommandPreset`, `CommandRegistry` and `Preset`. They print names, settings and counts, and no
+  command's text.
+
+
 `CommandChain` ran an argv command as shell text, a snapshot never verified, and a script builder's `run` mangled what it ran. they are corrected here, each with a test that failed before.
 
 ### corrected

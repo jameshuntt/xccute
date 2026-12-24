@@ -9,6 +9,16 @@ pub struct CommandPreset {
     pub required_args: Vec<String>,
 }
 
+/// The name and what it needs; the template is a closure.
+impl std::fmt::Debug for CommandPreset {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CommandPreset")
+            .field("name", &self.name)
+            .field("required_args", &self.required_args)
+            .finish_non_exhaustive()
+    }
+}
+
 impl CommandPreset {
     /// The names in `required_args` that `inputs` does not have.
     pub fn missing(&self, inputs: &HashMap<String, String>) -> Vec<&str> {
