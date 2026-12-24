@@ -1,105 +1,116 @@
+<!-- readme 1: written by `crate-package-standard readme generate --write`; change what it is made from, not this file -->
 # xccute
 
-Typed shell commands for Rust.
+Typed shell commands for Rust: builders for the commands people run, argv commands that are validated and previewed before they execute, chains, scripts and signed snapshots, one facade over xccute_contract, xccute_runtime, xccute_commands and xccute_decisions.
 
-```rust
-use xccute::{fs::MkdirBuilder, proc::KillBuilder, RawCommand, ShellCommand};
-use xccute::runner::executor::{CaptureMode, CommandChainExecutor};
+| | |
+| --- | --- |
+| Kind | library |
+| Version | 0.3.1 |
+| Minimum Rust | 1.89 |
+| `no_std` | no |
+| Unsafe code | forbidden: `#![forbid(unsafe_code)]` |
+| Dependencies | `chrono`, `ed25519-dalek`, `hex`, `serde`, `serde_json`, `sha2`, `toml`, `xccute_commands`, `xccute_contract`, `xccute_decisions`, `xccute_runtime` |
+| Categories | command-line-interface, os |
+| Documentation | <https://docs.rs/xccute> |
 
-let mkdir = MkdirBuilder::new("target/demo").parents().mode("755");
-assert_eq!(mkdir.build(), "mkdir -p -m 755 target/demo");
-assert_eq!(KillBuilder::new().signal("TERM").pid(1234).build(), "kill -TERM 1234");
+## Use
 
-// A chain runs commands in order; a dry run renders them and spawns nothing.
-let chain = CommandChainExecutor::new()
-    .with_dry_run(true)
-    .with_capture(CaptureMode::Output)
-    .add_command(mkdir)
-    .add_command(RawCommand("echo done".to_string()));
-chain.run().unwrap();
+```toml
+[dependencies]
+xccute = "0.3.1"
 ```
 
-One facade over four crates, each usable on its own:
+## Example
 
-| crate | holds |
-|---|---|
-| [`xccute_commands`](https://crates.io/crates/xccute_commands) | builders for ls, cp, curl, kill, sudo, grep, git, cargo and their families; every one a `#[derive(SimpleImpl)]` struct |
-| [`xccute_runtime`](https://crates.io/crates/xccute_runtime) | `ShellCommand`, `RawCommand`, `CommandSpec`, the chain executor, exit-status rules, and the connector, material and gate seams |
-| [`xccute_contract`](https://crates.io/crates/xccute_contract) | argv commands under a root program: validated, previewed, approved by a policy, then executed |
-| [`xccute_decisions`](https://crates.io/crates/xccute_decisions) | the questions a process asks before acting, observation tools, guided paths, runbooks |
-
-The facade adds what sits on top: `CommandChain` with TOML-declared steps and
-`CommandChainSnapshot` (hashed and ed25519-signed), `ScriptBuilder` and
-`from_config` for writing shell scripts from a TOML description, `NestedCommand`
-and `NestedRegistry` for staged pipelines, and `ShellProgram` for hand-written
-subcommands.
-
-Two kinds of command live here. A **shell string** (`ShellCommand::build`)
-is one line joined by spaces and runs through `sh -c`; it is what the
-builders render, and values in it are shell syntax. An **argv command**
-(`xccute_contract`, derived with `SimpleSubCommand` and `CompositeShell`) is a
-vector of `OsString`s that never meets a shell, and is validated and
-previewed before it runs. Use the second for untrusted input.
-
-Both go into a `CommandChain`, and each runs its own way. A snapshot of the
-chain is text, so there an argv command is a line quoted for the shell:
+`examples/chain.rs`:
 
 ```rust
-use xccute::{CommandChain, CommandError, CommandSpec, RawCommand};
+//! A command built, printed, and two commands run in a chain.
 
-let chain = CommandChain::new()
-    .then(CommandSpec::new("test").args(["a b", "=", "a b"]))
-    .then(RawCommand("exit 3".to_string()));
-assert_eq!(chain.snapshot().steps, ["test 'a b' '=' 'a b'", "exit 3"]);
-assert!(chain.snapshot().verify());
+use xccute::{fs::MkdirBuilder, CommandChain, CommandSpec, RawCommand, ShellCommand};
 
-// it stops at the first step that fails, and says how it ended
-let error = chain.run().unwrap_err();
-assert!(matches!(error, CommandError::ExitFailure(Some(3))));
-assert_eq!(error.to_string(), "Command exited with code: Some(3)");
+fn main() {
+    println!(
+        "{}",
+        MkdirBuilder::new("target/demo")
+            .parents()
+            .mode("755")
+            .build()
+    );
+
+    let chain = CommandChain::new()
+        .then(CommandSpec::new("test").args(["a b", "=", "a b"]))
+        .then(RawCommand("exit 3".to_string()));
+    println!("{:?}", chain.snapshot().steps);
+
+    // it stops at the first step that fails, and says how it ended
+    println!("{}", chain.run().unwrap_err());
+}
 ```
 
-A snapshot's hash shows a change by accident; `sign_snapshot` and
-`verify_snapshot` show who wrote it. Nothing here has a timeout for a command
-or ends a process a command leaves behind.
+`cargo run --example chain` prints:
 
-## Lines walked as a chain, and a step that holds a lock
-
-A `LineChain` walks argv lines in order, each decided by its exit-status
-policy (a derived line's named statuses and accepted codes, through
-`then_command`): Continue to the next step, Stop, or JumpTo a named step. A
-`Hold` is a step that takes a resource, walks its own lines while it is held,
-walks its rollback when one of them fails, and lets the resource go after,
-either way. `LockFile` is a lock file opened read-only and never created, held
-by an exclusive `flock`; no file means nothing to wait for. Every wait xccute
-uses is in one table, `xccute::timing`.
-
-```rust
-use std::time::Duration;
-use xccute::contract::CommandPreview;
-use xccute::{ExitStatusPolicy, Hold, LineChain, LockFile};
-
-let line = |words: &[&str]| CommandPreview::new(words[0].into(), words[1..].iter().map(Into::into).collect());
-let restart = LineChain::new("restart").then("systemctl", &line(&["systemctl", "restart", "relayer.service"]), ExitStatusPolicy::new());
-let undo = LineChain::new("undo").then("start", &line(&["systemctl", "start", "relayer.service"]), ExitStatusPolicy::new());
-let lock = std::env::temp_dir().join("xccute-readme-no-such-dir/anchor.lock");
-let hold = Hold::new("restart", LockFile::new(&lock), restart).timeout(Duration::from_secs(1200)).rollback(undo);
-let chain = LineChain::new("deploy").hold(hold);
-
-// every jump and every id is looked at before anything runs
-chain.check().unwrap();
-assert_eq!(chain.shown()[0].1, format!("hold {} for 1200 s", lock.display()));
-// `chain.run()` runs each line as its own process; a dry walk answers each status itself
-let walked = chain.walk(|_| Some(0)).unwrap();
-assert_eq!(walked.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), ["restart/systemctl", "restart"]);
-assert_eq!(walked[1].decision.reason, format!("restart ran no {}: nothing to wait for", lock.display()));
+```text
+mkdir -p -m 755 target/demo
+["test 'a b' '=' 'a b'", "exit 3"]
+[EXEC] test a b = a b
+[EXEC] exit 3
+Command exited with code: Some(3)
 ```
 
-## Releasing
+## Public items
 
-Bump `version` in Cargo.toml, add a dated `## <version> (YYYY-MM-DD)` entry to CHANGELOG.md, and push to
-`main`. CI (.github/workflows/ci.yml) runs the tests and clippy, then publishes that version to crates.io.
+| Kind | Names |
+| --- | --- |
+| Modules | 121 |
+| Traits | `CommandPreviewPolicy`, `CompositeArgvPart`, `CompositeShellCommand`, `CompositeShellRoot`, `DynStageFactory`, `Holdable`, `OutputExt`, `RootableCompositeSurface`, `RootableSubCommand`, `RuntimeCommand`, `ShellCommand`, `ShellFragment`, `ShellSubCommand`, `StageDecl`, `ValidatedCommand`, `ValidatedCompositeShellCommand`, `XccuteArrangedCommand`, `XccutePolicyMetadata`, `contract::CommandHelp`, `contract::RootableNestedCommand`, `contract::RootableNestedSurface` |
+| Structs | 152 |
+| Enums | 32 |
+| Type aliases | `CommandPolicyResult`, `CommandValidationResult`, `LinkBuilder`, `PresetTemplate`, `RuntimeConnectorResult`, `RuntimeDecisionGuideResult`, `RuntimeExecutionGateResult`, `RuntimeMaterialVerificationResult`, `RuntimeObservationResult`, `RuntimePlanTransitionResult`, `command_chain::ErrorHandler`, `decisions::DecisionContextPackResult`, `decisions::DecisionContextRequestResult`, `decisions::DecisionGuideTemplateResult`, `decisions::DecisionRunbookJournalResult`, `decisions::DecisionRunbookRecordResult`, `decisions::DecisionRunbookTemplateResult` |
+| Functions | `command_chain::chain_from_toml`, `contract::shell_word`, `decisions::awk_observation_tool`, `decisions::builtin_observation_tools`, `decisions::find_observation_tool`, `decisions::grep_observation_tool`, `decisions::observation_tool_by_id`, `decisions::pgrep_observation_tool`, `decisions::ps_observation_tool`, `decisions::sed_observation_tool`, `decisions::stat_observation_tool`, `from_config`, `hold::how_long`, `run_line` |
+| Constants and statics | `timing::HOLD_RETRY_BACKOFF`, `timing::HOLD_TIMEOUT`, `timing::TIMING` |
+
+## Errors
+
+| Type | Variants |
+| --- | --- |
+| `CommandPolicyError` | a struct |
+| `CommandValidationError` | a struct |
+| `CommandApprovalError` | `Validation`, `Policy` |
+| `CommandError` | `Io`, `NonZeroExit`, `ExitFailure`, `ExecutionFailed` |
+| `CommandExecutionError` | `Validation`, `Io` |
+| `ConfigError` | `MissingStage`, `UnknownStage`, `Toml` |
+| `RuntimeConnectorError` | `OperationNotInPlan`, `ObservationCallMismatch`, `Transition` |
+| `RuntimeDecisionGuideError` | `ObservationPlanDigestMismatch`, `EvidencePlanDigestMismatch`, `MissingRequiredQuestions` |
+| `RuntimeExecutionGateError` | `PlanDigestMismatch`, `ManifestDigestMismatch`, `MaterialVerification`, `MaterialContractNotSatisfied` |
+| `RuntimeMaterialVerificationError` | `Io` |
+| `RuntimeObservationError` | `RequirementOperationMismatch`, `PlanDigestMismatch`, `EvidencePlanDigestMismatch`, `MissingRequiredObservations` |
+| `RuntimePlanTransitionError` | `UnknownOperation`, `UnknownJumpTarget` |
+| `decisions::DecisionContextPackError` | `EmptyReplaySelection`, `ReplayRangeOutOfBounds`, `SourceRunbookMismatch` |
+| `decisions::DecisionContextRequestError` | `NoActiveQuestionsInContextPack`, `EmptyQuestionSelection`, `QuestionNotInContext`, `DuplicateQuestionSelection`, `MinimumObservationCountUnsatisfied` |
+| `decisions::DecisionGuideTemplateError` | `MissingRequiredPathQuestions`, `MissingRequiredPathOperations`, `UnexpectedRequiredQuestion` |
+| `decisions::DecisionRunbookJournalError` | `EntryIndexMismatch`, `PreviousEntryDigestMismatch`, `DuplicateRecordDigest` |
+| `decisions::DecisionRunbookRecordError` | `ExpectedObservationOnlyRunbook`, `ExpectedConnectorExecutionRunbook`, `ObservationOnlyRunbookHasConnectorCall`, `ConnectorExecutionRunbookMissingConnectorCall`, `GuideContextMismatch`, `ObservationPlanContextMismatch`, `AcknowledgedContextMismatch`, `ConnectorCallMismatch`, `AcknowledgedTransitionMismatch`, `ObservationReceiptPlanMismatch`, `ObservationReceiptExecutionMismatch`, `TraceIsEmpty`, `TraceExecutionMismatch`, `TraceObservationMismatch` |
+| `decisions::DecisionRunbookTemplateError` | `Guide`, `MissingConnectorForExecution`, `UnexpectedConnectorForObservationOnly`, `StartOperationNotInPlan`, `MaterialContractPlanMismatch`, `MaterialContractManifestMismatch`, `Connector` |
+
+## Guarantees
+
+| Guarantee | Held by |
+| --- | --- |
+| An argv command in a chain never meets a shell. | `tests/chain_truth.rs::an_argv_command_in_a_chain_never_meets_a_shell` |
+| A snapshot verifies until it is changed. | `tests/chain_truth.rs::a_snapshot_verifies_until_it_is_changed` |
+
+## Limitations
+
+- A shell string is joined by spaces and run by `sh -c`: its values are shell syntax.
+- No command has a timeout, and a process a command leaves behind is not ended.
+
+## Documents
+
+- [CHANGELOG.md](CHANGELOG.md)
+- [GUIDE.md](GUIDE.md): xccute
 
 ## License
 
-MIT OR Apache-2.0.
+MIT OR Apache-2.0: [LICENSE-APACHE](LICENSE-APACHE), [LICENSE-MIT](LICENSE-MIT)
