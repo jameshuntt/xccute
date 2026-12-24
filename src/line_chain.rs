@@ -88,6 +88,44 @@ impl LineChain {
         &self.steps
     }
 
+    /// Whether every step a policy can jump to is there, in this chain and in
+    /// the holds in it, and every step has an id of its own; the first fault,
+    /// in words. Nothing runs. [`LineChain::walk`] finds a missing step only
+    /// when it jumps, after the lines before it have run.
+    ///
+    /// ```
+    /// use xccute::{contract::CommandPreview, ExitDisposition, ExitStatusPolicy, ExitStatusRule, LineChain};
+    ///
+    /// let retry = ExitStatusPolicy::new().with_rule(ExitStatusRule::rejected_code(75, ExitDisposition::JumpTo("wiat".into()), "busy"));
+    /// let chain = LineChain::new("deploy")
+    ///     .then("wait", &CommandPreview::new("sleep".into(), vec!["1".into()]), ExitStatusPolicy::new())
+    ///     .then("send", &CommandPreview::new("rsync".into(), vec![]), retry);
+    /// assert_eq!(chain.check().unwrap_err(), "deploy: step send jumps to wiat, and no step has that id");
+    /// ```
+    pub fn check(&self) -> Result<(), String> {
+        for (index, step) in self.steps.iter().enumerate() {
+            if self.steps[..index].iter().any(|before| before.id() == step.id()) {
+                return Err(format!("{}: two steps have the id {}", self.id, step.id()));
+            }
+            match step {
+                LineStep::Line { policy, .. } => {
+                    for rule in &policy.rules {
+                        if let ExitDisposition::JumpTo(target) = &rule.disposition {
+                            if !self.steps.iter().any(|step| step.id() == target) {
+                                return Err(format!("{}: step {} jumps to {target}, and no step has that id", self.id, step.id()));
+                            }
+                        }
+                    }
+                }
+                LineStep::Hold(hold) => {
+                    hold.lines().check()?;
+                    hold.rollback_lines().map_or(Ok(()), LineChain::check)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Every line the chain can run, in order, a hold's lines and its rollback
     /// named as they are walked: the plan its receipts are digests of.
     pub fn plan(&self) -> RuntimeOperationPlan {
@@ -142,6 +180,11 @@ impl LineChain {
     /// exit status (`None` for a signal or a line that never started), its
     /// policy decides, and the decision names the next step. Every step
     /// walked, in order.
+    ///
+    /// An error is a chain that cannot go on: a jump to a step it does not
+    /// have ([`LineChain::check`] finds it first), or more than four times as
+    /// many steps walked as it has, which is a loop. The lines before it have
+    /// run, and the error does not say how they ended.
     pub fn walk(&self, mut run: impl FnMut(&RuntimeOperation) -> Option<i32>) -> Result<Vec<Walked>, String> {
         self.walk_with(&mut run)
     }

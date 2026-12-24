@@ -157,7 +157,8 @@ impl Hold {
         }
     }
 
-    /// The longest the hold waits for its resource.
+    /// The longest the hold waits for its resource; `Duration::ZERO` is one
+    /// try, `Duration::MAX` waits for ever.
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -194,15 +195,26 @@ impl Hold {
 
     /// The hold walked: the resource taken, `run` running each line (its exit
     /// status, `None` for a signal or a line that never started), the rollback
-    /// after a failure, the resource let go.
+    /// after a failure, the resource let go. A chain that cannot go on (a jump
+    /// to a step it does not have, a loop without end) is an error, after the
+    /// rollback: [`LineChain::check`] finds the first before anything runs.
+    ///
+    /// The wait for a line has no timeout, and nothing ends a process a line
+    /// leaves behind.
     pub fn walk(&self, run: &mut dyn FnMut(&RuntimeOperation) -> Option<i32>) -> Result<HoldWalked, String> {
-        let deadline = Instant::now() + self.timeout;
+        // `None`: a timeout past the end of the clock, waited for ever
+        let deadline = Instant::now().checked_add(self.timeout);
         let guard = loop {
             match self.resource.try_take() {
                 Ok(Taken::Held(guard)) => break Some(guard),
                 Ok(Taken::Absent) => break None,
-                Ok(Taken::Busy) if Instant::now() < deadline => std::thread::sleep(self.retry_backoff),
-                Ok(Taken::Busy) => return Ok(HoldWalked { state: HoldState::Busy { waited: self.timeout }, walked: Vec::new(), rolled_back: Vec::new() }),
+                Ok(Taken::Busy) => {
+                    let left = deadline.map_or(self.retry_backoff, |deadline| deadline.saturating_duration_since(Instant::now()));
+                    if left.is_zero() && deadline.is_some() {
+                        return Ok(HoldWalked { state: HoldState::Busy { waited: self.timeout }, walked: Vec::new(), rolled_back: Vec::new() });
+                    }
+                    std::thread::sleep(self.retry_backoff.min(left));
+                }
                 Err(e) => return Ok(HoldWalked { state: HoldState::Failed { why: format!("{}: {e}", self.resource.name()) }, walked: Vec::new(), rolled_back: Vec::new() }),
             }
         };
@@ -213,8 +225,18 @@ impl Hold {
         let walked = match walked {
             Ok(walked) => walked,
             Err(e) => {
+                // some lines ran and the chain cannot say how they ended:
+                // what they did is undone as after a failure
+                let undone = match &self.rollback {
+                    None => String::new(),
+                    Some(rollback) => match rollback.walk_with(run) {
+                        Ok(walked) if failed(&walked) => "; its rollback failed too".to_owned(),
+                        Ok(_) => "; rolled back".to_owned(),
+                        Err(rollback) => format!("; its rollback failed too: {rollback}"),
+                    },
+                };
                 drop(guard);
-                return Err(e);
+                return Err(format!("{e}{undone}"));
             }
         };
         let rolled_back = match (&self.rollback, failed(&walked)) {
@@ -239,6 +261,7 @@ impl Hold {
                 match (ok, walked.rolled_back.is_empty()) {
                     (true, _) => format!("{} ran {holding}", self.id),
                     (false, true) => format!("{} failed {holding}", self.id),
+                    (false, false) if failed(&walked.rolled_back) => format!("{} failed {holding}; its rollback failed too", self.id),
                     (false, false) => format!("{} failed {holding}; rolled back", self.id),
                 }
             }
