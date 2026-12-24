@@ -271,3 +271,12 @@ fn a_lock_that_cannot_be_opened_is_a_failure_and_not_an_absence() {
     let held = lock.try_take().unwrap();
     assert_eq!(format!("{held:?} {:?} {:?}", lock.try_take().unwrap(), xccute::LockFile::new(dir.join("no")).try_take().unwrap()), "Held Busy Absent");
 }
+
+#[test]
+fn two_steps_that_are_walked_under_one_name_are_found_before_anything_runs() {
+    let line = CommandPreview::new("true".into(), Vec::new());
+    let held = || Hold::new("restart", xccute::LockFile::new("/no/such/lock"), LineChain::new("in").then("stop", &line, ExitStatusPolicy::new()));
+    let chain = |id: &str| LineChain::new("deploy").then(id, &line, ExitStatusPolicy::new()).hold(held());
+    assert_eq!(chain("restart/stop").check().unwrap_err(), "deploy: two steps are walked as restart/stop");
+    assert_eq!(chain("restart/start").check(), Ok(()));
+}

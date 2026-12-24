@@ -89,8 +89,9 @@ impl LineChain {
     }
 
     /// Whether every step a policy can jump to is there, in this chain and in
-    /// the holds in it, and every step has an id of its own; the first fault,
-    /// in words. Nothing runs. [`LineChain::walk`] finds a missing step only
+    /// the holds in it, and every step has an id of its own, also as it is
+    /// walked (a line `restart/stop` beside a hold `restart` with a line
+    /// `stop`); the first fault, in words. Nothing runs. [`LineChain::walk`] finds a missing step only
     /// when it jumps, after the lines before it have run.
     ///
     /// ```
@@ -123,7 +124,11 @@ impl LineChain {
                 }
             }
         }
-        Ok(())
+        let mut names = std::collections::HashSet::new();
+        match self.shown().into_iter().find(|(name, _)| !names.insert(name.clone())) {
+            Some((name, _)) => Err(format!("{}: two steps are walked as {name}", self.id)),
+            None => Ok(()),
+        }
     }
 
     /// Every line the chain can run, in order, a hold's lines and its rollback

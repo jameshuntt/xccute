@@ -24,7 +24,7 @@
 
 ### what's new
 
-- `LineChain::check`: a jump to a step that is not there, or an id used twice, found before anything runs.
+- `LineChain::check`: a jump to a step that is not there, or an id used twice, also as it is walked (`restart/stop`), found before anything runs.
 - `ScriptBuilder::run_as_script`: the lines as one script, with its exit status.
 - `CommandPreset::try_run` and `missing`: the required names, looked at.
 - `CommandStep::shell_text`; `Display` and `std::error::Error` for `ConfigError`.
