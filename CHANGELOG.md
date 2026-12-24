@@ -14,6 +14,7 @@
 - `CommandChainSnapshot::verify` was false for every snapshot, since `with_hash` hashed the hash as well. the hashes `new` and `save_snapshot` write are unchanged, and verify.
 - `CommandChainSnapshot::load` panicked on a file that is not a snapshot. it is `InvalidData`.
 - `sign_snapshot` and `verify_snapshot` panicked on a key or a signature of another size, and `verify_snapshot` on the very bytes `sign_snapshot` gives, since it wanted their hex. it takes both, and anything else is `false`; so is a file that cannot be read, which was read as an empty one.
+- `verify_snapshot` took a public key of small order, for which one signature fits every file: the 32 bytes `01 00 … 00` as the key, and the same bytes and 32 zeros as the signature, verified any file. the check is the strict one, `false` for such a key. a signature that `sign_snapshot` made verifies as before.
 - `Hold::timeout(Duration::MAX)` panicked. it waits for ever. a backoff longer than the timeout made the hold wait past it; it does not.
 - a hold whose rollback failed said "rolled back". it says "its rollback failed too".
 - a hold whose lines could not go on (a jump to a step that is not there) left out the rollback. it is walked.

@@ -2,7 +2,7 @@ use ed25519_dalek::Signer;
 use std::{collections::BTreeMap, fs, io::Write};
 
 use chrono::Utc;
-use ed25519_dalek::{Signature, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -206,7 +206,9 @@ impl CommandChain {
     /// Whether `signature` is `public_key_bytes`' signature of the file at
     /// `path`: the 64 bytes [`CommandChain::sign_snapshot`] gives, or their hex.
     /// A file that cannot be read, and a key or a signature that is not one,
-    /// is `false`.
+    /// is `false`. So is a key of small order, whose signature would fit any
+    /// file, and a signature that is not in its one form
+    /// (`VerifyingKey::verify_strict`).
     pub fn verify_snapshot(path: &str, signature: &[u8], public_key_bytes: &[u8]) -> bool {
         let verified = || {
             let data = std::fs::read(path).ok()?;
@@ -215,7 +217,9 @@ impl CommandChain {
                 Ok(bytes) => bytes,
                 Err(_) => hex::decode(signature).ok()?.try_into().ok()?,
             };
-            key.verify(&data, &Signature::from_bytes(&bytes)).ok()
+            // strict: a key of small order has signatures that fit every
+            // file, and the plain check takes them
+            key.verify_strict(&data, &Signature::from_bytes(&bytes)).ok()
         };
         verified().is_some()
     }
