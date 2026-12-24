@@ -31,7 +31,7 @@
 
 ### proof
 
-- tests/chain_truth.rs and tests/script_truth.rs: 17 tests, 16 of them failing on 0.3.1.
+- tests/chain_truth.rs and tests/script_truth.rs: 16 of their tests failed on 0.3.1. tests/older_surface.rs: nested commands, hand-written subcommands, presets and the TOML chain, which no test had run.
 
 ## 0.3.1 (2026-10-19)
 
