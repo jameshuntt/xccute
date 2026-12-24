@@ -10,7 +10,7 @@ repository = "https://github.com/jameshuntt/xccute"
 readme = "README.md"
 keywords = ["cli", "shell", "command", "builder", "process"]
 categories = ["command-line-interface", "os"]
-include = ["src/**", "tests/**", "script_configs/**", "Cargo.toml", "CHANGELOG.md", "README.md", "LICENSE-MIT", "LICENSE-APACHE"]
+include = ["src/**", "tests/**", "script_configs/**", "examples/**", "Cargo.toml", "CHANGELOG.md", "README.md", "LICENSE-MIT", "LICENSE-APACHE", "GUIDE.md"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
