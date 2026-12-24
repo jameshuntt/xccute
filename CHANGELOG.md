@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.3.2 (unreleased)
+
+`CommandChain` ran an argv command as shell text, a snapshot never verified, and a script builder's `run` mangled what it ran. they are corrected here, each with a test that failed before.
+
+### corrected
+
+- `CommandChain::run` ran `sh -c` over every step's display text, so a word of an argv command (`x; touch y`) was run as shell. each step runs as its own process, and is accepted by its own `ok_codes`, not by 0 alone.
+- a snapshot kept an argv command's unquoted words, so `restore` had the same fault. it keeps a line quoted for the shell; shell lines are kept as they are, and a word that needs no quotes looks as before.
+- `CommandChainSnapshot::verify` was false for every snapshot, since `with_hash` hashed the hash as well. the hashes `new` and `save_snapshot` write are unchanged, and verify.
+- `CommandChainSnapshot::load` panicked on a file that is not a snapshot. it is `InvalidData`.
+- `sign_snapshot` and `verify_snapshot` panicked on a key or a signature of another size, and `verify_snapshot` on the very bytes `sign_snapshot` gives, since it wanted their hex. it takes both, and anything else is `false`; so is a file that cannot be read, which was read as an empty one.
+- `Hold::timeout(Duration::MAX)` panicked. it waits for ever. a backoff longer than the timeout made the hold wait past it; it does not.
+- a hold whose rollback failed said "rolled back". it says "its rollback failed too".
+- a hold whose lines could not go on (a jump to a step that is not there) left out the rollback. it is walked.
+- `ScriptBuilder::run` put each line in double quotes inside another `sh -c`, so `$x` was read by the wrong shell and a `"` ended the line. the line runs as it is.
+- `ScriptBuilder::write` with `dedupe_lines` removed the repeated lines of the file it wrote into (the second `fi` of a shell profile). the file's own lines stay, and writing twice adds nothing.
+- a new script began with an empty line, before its `#!`. it begins with its first line.
+- a line break in a comment or a section title began a line that runs. it stays a comment.
+- a stage written `[stages.remote.add]` was not found and its values were dropped; `path` words that are not strings were dropped. the first is read, the second is an error. a config without `program` is `MissingStage`.
+- script_configs/git_full_extractor.toml used a `git` step this crate does not have, and could not be read.
+
+### what's new
+
+- `LineChain::check`: a jump to a step that is not there, or an id used twice, found before anything runs.
+- `ScriptBuilder::run_as_script`: the lines as one script, with its exit status.
+- `CommandPreset::try_run` and `missing`: the required names, looked at.
+- `CommandStep::shell_text`; `Display` and `std::error::Error` for `ConfigError`.
+- the README has a chain with a failure, and says what a snapshot's hash is worth.
+
+### proof
+
+- tests/chain_truth.rs and tests/script_truth.rs: 17 tests, 16 of them failing on 0.3.1.
+
 ## 0.3.1 (2026-10-19)
 
 the first release since 0.2.1, and everything since it. 0.3.0 was tagged in git (`xccute-v0.3.0`, f3f317d) and never published; this release holds more than that tag, so it takes the next number instead of reusing the tag's. the source 0.2.1 was published from is the same as this repo's at 0.3.0; what moved since is the crates under the facade, the chain the fleet walks with a step that holds a lock, and one table for every wait.

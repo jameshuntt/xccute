@@ -41,6 +41,28 @@ builders render, and values in it are shell syntax. An **argv command**
 vector of `OsString`s that never meets a shell, and is validated and
 previewed before it runs. Use the second for untrusted input.
 
+Both go into a `CommandChain`, and each runs its own way. A snapshot of the
+chain is text, so there an argv command is a line quoted for the shell:
+
+```rust
+use xccute::{CommandChain, CommandError, CommandSpec, RawCommand};
+
+let chain = CommandChain::new()
+    .then(CommandSpec::new("test").args(["a b", "=", "a b"]))
+    .then(RawCommand("exit 3".to_string()));
+assert_eq!(chain.snapshot().steps, ["test 'a b' '=' 'a b'", "exit 3"]);
+assert!(chain.snapshot().verify());
+
+// it stops at the first step that fails, and says how it ended
+let error = chain.run().unwrap_err();
+assert!(matches!(error, CommandError::ExitFailure(Some(3))));
+assert_eq!(error.to_string(), "Command exited with code: Some(3)");
+```
+
+A snapshot's hash shows a change by accident; `sign_snapshot` and
+`verify_snapshot` show who wrote it. Nothing here has a timeout for a command
+or ends a process a command leaves behind.
+
 ## Lines walked as a chain, and a step that holds a lock
 
 A `LineChain` walks argv lines in order, each decided by its exit-status
@@ -64,6 +86,8 @@ let lock = std::env::temp_dir().join("xccute-readme-no-such-dir/anchor.lock");
 let hold = Hold::new("restart", LockFile::new(&lock), restart).timeout(Duration::from_secs(1200)).rollback(undo);
 let chain = LineChain::new("deploy").hold(hold);
 
+// every jump and every id is looked at before anything runs
+chain.check().unwrap();
 assert_eq!(chain.shown()[0].1, format!("hold {} for 1200 s", lock.display()));
 // `chain.run()` runs each line as its own process; a dry walk answers each status itself
 let walked = chain.walk(|_| Some(0)).unwrap();
