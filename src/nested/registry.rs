@@ -22,7 +22,8 @@ impl fmt::Display for ConfigError {
         match self {
             Self::MissingStage { key } => write!(f, "the config has no `{key}`"),
             Self::UnknownStage { key } => write!(f, "`{key}` is not registered"),
-            Self::Toml(error) => write!(f, "the config cannot be read: {error}"),
+            // the TOML reader ends its text with line ends
+            Self::Toml(error) => write!(f, "the config cannot be read: {}", error.to_string().trim_end()),
         }
     }
 }

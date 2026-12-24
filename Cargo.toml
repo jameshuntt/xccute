@@ -27,3 +27,5 @@ xccute_decisions = { version = "0.2.1", path = "../xccute_decisions" }
 
 [dev-dependencies]
 simple_impl_derive = { version = "0.2.7", path = "../simple_impl_derive" }
+# the laws behind tests/contracts.rs; a version when it is released
+test-spec-contract = { path = "../test-spec/crates/test-spec-contract" }

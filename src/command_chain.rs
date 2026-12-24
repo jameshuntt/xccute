@@ -271,7 +271,7 @@ impl CommandChain {
 
         // Serialize and save the snapshot
         let serialized = serde_json::to_string_pretty(&snapshot)?;
-        fs::write(path, serialized)?;
+        crate::snapshot::write_whole(path, serialized.as_bytes())?;
         Ok(())
     }
     pub fn save_snapshot(&self, path: &str, metadata: BTreeMap<String, String>) -> Result<(), Box<dyn std::error::Error>> {
@@ -292,7 +292,7 @@ impl CommandChain {
 
         // Serialize and save the snapshot
         let serialized = serde_json::to_string_pretty(&snapshot)?;
-        fs::write(path, serialized)?;
+        crate::snapshot::write_whole(path, serialized.as_bytes())?;
         Ok(())
     }
     /// Generate a SHA-256 hash for the snapshot (excluding the hash field itself)
