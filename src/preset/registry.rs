@@ -2,7 +2,7 @@
 use std::collections::HashMap;
 use super::command_preset::CommandPreset;
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct CommandRegistry {
     presets: HashMap<String, CommandPreset>,
 }

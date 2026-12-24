@@ -26,6 +26,20 @@ pub struct CommandChain {
     pub context: Option<String>,
 }
 
+/// How many steps, and the settings. A step's command is not printed: its text is what `build()` returns, and a
+/// caller may not want it in a log.
+impl std::fmt::Debug for CommandChain {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CommandChain")
+            .field("steps", &self.steps.len())
+            .field("log_file", &self.log_file)
+            .field("dry_run", &self.dry_run)
+            .field("on_error", &self.on_error.is_some())
+            .field("context", &self.context)
+            .finish()
+    }
+}
+
 impl CommandChain {
     pub fn new() -> Self {
         Self::default()
@@ -309,6 +323,13 @@ impl CommandChain {
 }
 pub struct CommandStep {
     pub command: Box<dyn ShellCommand>,
+}
+
+/// The type only, for the reason [`CommandChain`] gives; [`CommandStep::shell_text`] is the text.
+impl std::fmt::Debug for CommandStep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CommandStep").finish_non_exhaustive()
+    }
 }
 
 impl CommandStep {
