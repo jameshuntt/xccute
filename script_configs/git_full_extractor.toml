@@ -4,13 +4,13 @@ path = "mirror_export.sh"
 [[section]]
 title = "Clone mirror repository"
 commands = [
-  { type = "git", subcommand = "clone", args = ["--mirror", "https://github.com/user_or_org/repo.git", "repo.git"] }
+  { type = "line", value = "git clone --mirror https://github.com/user_or_org/repo.git repo.git" }
 ]
 
 [[section]]
 title = "Clone working copy from mirror"
 commands = [
-  { type = "git", subcommand = "clone", args = ["repo.git", "repo"] }
+  { type = "line", value = "git clone repo.git repo" }
 ]
 
 [[section]]
@@ -35,7 +35,7 @@ for tag in $(git tag); do
     echo "➡️  Creating folder for tag: $tag -> $DEST"
     git worktree add --detach "$DEST" "$tag" || echo "⚠️ Failed to export tag $tag"
 done
-''', quoted = true }
+''' }
 ]
 
 [[section]]

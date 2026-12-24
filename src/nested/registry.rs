@@ -1,15 +1,39 @@
 use serde::de::DeserializeOwned;
 
 use std::collections::HashMap;
+use std::fmt;
 
 use crate::nested::command::NestedCommand;
 use crate::nested::fragment::ShellFragment;
 
 #[derive(Debug)]
 pub enum ConfigError {
+    /// A key the config has to have (`program`) is not there.
     MissingStage { key: String },
+    /// The program (`program:git`) or a stage of it (`git:remote.add`) was
+    /// never registered.
     UnknownStage { key: String },
+    /// A value is not of the type it has to be.
     Toml(toml::de::Error),
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingStage { key } => write!(f, "the config has no `{key}`"),
+            Self::UnknownStage { key } => write!(f, "`{key}` is not registered"),
+            Self::Toml(error) => write!(f, "the config cannot be read: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for ConfigError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Toml(error) => Some(error),
+            Self::MissingStage { .. } | Self::UnknownStage { .. } => None,
+        }
+    }
 }
 
 impl From<toml::de::Error> for ConfigError {
@@ -88,23 +112,35 @@ impl NestedRegistry {
         self
     }
 
+    /// The command a config names. A stage without a table of its own gets an
+    /// empty one; a table for a stage that is not on the path is not read.
+    ///
+    /// `[stages.remote.add]` lies inside `[stages.remote]`, so a `remote` stage
+    /// that refuses unknown fields wants `[stages."remote.add"]` instead.
     pub fn build_from_toml(&self, cfg: &toml::Value) -> Result<NestedCommand, ConfigError> {
         // expected shape:
         // program = "git"
         // path = ["remote","add"]
         // stages = { program = {...}, remote = {...}, remote.add = {...} }
 
-        let program = cfg
-            .get("program")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_string();
+        let not_text = |what: String, value: &toml::Value| {
+            ConfigError::Toml(serde::de::Error::custom(format!("{what} is a {}, not a string", value.type_str())))
+        };
 
-        let path: Vec<String> = cfg
-            .get("path")
-            .and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
-            .unwrap_or_default();
+        let program = match cfg.get("program") {
+            None => return Err(ConfigError::MissingStage { key: "program".into() }),
+            Some(value) => value.as_str().ok_or_else(|| not_text("program".into(), value))?.to_string(),
+        };
+
+        let path: Vec<String> = match cfg.get("path") {
+            None => Vec::new(),
+            Some(toml::Value::Array(words)) => words
+                .iter()
+                .enumerate()
+                .map(|(at, word)| word.as_str().map(str::to_owned).ok_or_else(|| not_text(format!("path[{at}]"), word)))
+                .collect::<Result<_, _>>()?,
+            Some(value) => return Err(ConfigError::Toml(serde::de::Error::custom(format!("path is a {}, not an array", value.type_str())))),
+        };
 
         let stages = cfg.get("stages").cloned().unwrap_or_else(|| toml::Value::Table(Default::default()));
 
@@ -113,12 +149,14 @@ impl NestedRegistry {
             .get(&program)
             .ok_or_else(|| ConfigError::UnknownStage { key: format!("program:{program}") })?;
 
-        // helper: lookup stage table by key inside stages
+        // a stage's table: `"remote.add"` as one key, or `remote.add` as TOML
+        // reads it, a table in a table
         let stage_value = |k: &str| -> toml::Value {
-            match &stages {
-                toml::Value::Table(t) => t.get(k).cloned().unwrap_or(toml::Value::Table(Default::default())),
-                _ => toml::Value::Table(Default::default()),
-            }
+            stages
+                .get(k)
+                .or_else(|| k.split('.').try_fold(&stages, |table, word| table.get(word)))
+                .cloned()
+                .unwrap_or_else(|| toml::Value::Table(Default::default()))
         };
 
         let mut cmd = NestedCommand::new(program.clone());

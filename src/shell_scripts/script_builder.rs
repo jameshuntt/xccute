@@ -1,9 +1,8 @@
 use crate::ShellCommand;
-use crate::ShBuilder;
 use std::fs::{OpenOptions, read_to_string};
 use std::io::{self, Write};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, ExitStatus};
 
 #[derive(Debug, Default, Clone)]
 pub struct ScriptBuilder {
@@ -31,16 +30,23 @@ impl ScriptBuilder {
         self
     }
 
+    /// `alias NAME='COMMAND'`: a single quote in `command` is the caller's to
+    /// escape.
     pub fn set_alias(mut self, name: impl Into<String>, command: impl Into<String>) -> Self {
         self.lines.push(format!("alias {}='{}'", name.into(), command.into()));
         self
     }
 
+    /// `export KEY="VALUE"`: `$`, backquotes and double quotes in `value` are
+    /// shell syntax.
     pub fn set_export(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.lines.push(format!("export {}=\"{}\"", key.into(), value.into()));
         self
     }
 
+    /// A line the file has already, or that was added before, is not added. It
+    /// compares single lines, so it is for lines that stand alone: the second
+    /// `fi` of two [`ScriptBuilder::if_block`]s would be left out.
     pub fn dedupe_lines(mut self) -> Self {
         self.dedupe = true;
         self
@@ -51,6 +57,10 @@ impl ScriptBuilder {
         self
     }
 
+    /// Adds the lines to the file at `file_path`, after what it holds (before
+    /// it with [`ScriptBuilder::prepend`]), an empty line between; a file that
+    /// is not there is made. The file is written in place: a write that fails
+    /// part way leaves it cut short.
     pub fn write(&self) -> io::Result<()> {
         let path = Path::new(&self.file_path);
         let existing = if path.exists() {
@@ -59,23 +69,19 @@ impl ScriptBuilder {
             String::new()
         };
 
-        let mut final_lines = if self.prepend {
-            let mut new_lines = self.lines.clone();
-            new_lines.push("".to_owned()); // Ensure newline before existing content
-            new_lines.push(existing);
-            new_lines
-        } else {
-            let mut old_lines: Vec<String> = existing.lines().map(|s| s.to_string()).collect();
-            old_lines.push("".to_string());
-            old_lines.extend(self.lines.clone());
-            old_lines
-        };
-
+        let old_lines: Vec<String> = existing.lines().map(str::to_owned).collect();
+        let mut new_lines = self.lines.clone();
         if self.dedupe {
-            use std::collections::HashSet;
-            let mut seen = HashSet::new();
-            final_lines.retain(|line| seen.insert(line.clone()));
+            // only what is added is looked at: the file's own lines stay, a
+            // second `fi` among them
+            let mut seen: std::collections::HashSet<String> = old_lines.iter().cloned().collect();
+            new_lines.retain(|line| seen.insert(line.clone()));
         }
+
+        // an empty line between the two, when there are two
+        let between = (!old_lines.is_empty() && !new_lines.is_empty()).then(String::new);
+        let (first, second) = if self.prepend { (new_lines, old_lines) } else { (old_lines, new_lines) };
+        let final_lines: Vec<String> = first.into_iter().chain(between).chain(second).collect();
 
         let mut file = OpenOptions::new()
             .create(true)
@@ -102,19 +108,20 @@ impl ScriptBuilder {
         command: T,
         comment: impl Into<String>
     ) -> Self {
-        let line = format!("{}  # {}", command.build(), comment.into());
+        let line = format!("{}  # {}", command.build(), comment.into().replace(['\n', '\r'], " "));
         self.lines.push(line);
         self
     }
 
     pub fn comment(mut self, comment: impl Into<String>) -> Self {
-        self.lines.push(format!("# {}", comment.into()));
+        // each line of the comment is one
+        self.lines.push(format!("# {}", comment.into().replace(['\n', '\r'], "\n# ")));
         self
     }
     
     pub fn section(mut self, title: impl Into<String>) -> Self {
         self.lines.push(String::new());
-        self.lines.push(format!("# ===== {} =====", title.into()));
+        self.lines.push(format!("# ===== {} =====", title.into().replace(['\n', '\r'], " ")));
         self.lines.push(String::new());
         self
     }
@@ -133,6 +140,7 @@ impl ScriptBuilder {
         self
     }
     
+    /// The same as [`ScriptBuilder::run`].
     pub fn run_traditional(&self) -> io::Result<()> {
         for line in &self.lines {
             if line.trim().is_empty() || line.trim_start().starts_with('#') {
@@ -149,6 +157,12 @@ impl ScriptBuilder {
         Ok(())
     }
     
+    /// Each line that is not empty or a comment run by a shell of its own
+    /// (`sh -c LINE`): a `cd` or an `export` does not reach the next line, and
+    /// an [`ScriptBuilder::if_block`] is several lines and does not run this
+    /// way. A line that fails is printed to stderr, the rest still run, and the
+    /// answer is `Ok`. [`ScriptBuilder::run_as_script`] runs the lines as the
+    /// one script they are.
     pub fn run(&self) -> io::Result<()> {
         for line in &self.lines {
             let trimmed = line.trim();
@@ -156,11 +170,9 @@ impl ScriptBuilder {
                 continue; // skip empty lines and comments
             }
     
-            let cmd = ShBuilder::new().command(trimmed).build();
-    
-            let status = std::process::Command::new("sh")
+            let status = Command::new("sh")
                 .arg("-c")
-                .arg(cmd)
+                .arg(trimmed)
                 .status()?;
     
             if !status.success() {
@@ -169,7 +181,22 @@ impl ScriptBuilder {
         }
         Ok(())
     }
-    
+
+    /// The lines run as one script by one `sh`: a `cd` holds for the lines
+    /// after it, a block is a block, and the answer is how the script ended,
+    /// the status of its last line unless a line says `set -e` or `exit`.
+    ///
+    /// ```
+    /// use xccute::ScriptBuilder;
+    ///
+    /// let script = ScriptBuilder::new("unused")
+    ///     .add_line("cd /")
+    ///     .if_block("[ \"$PWD\" = / ]", |b| b.lines.push("exit 7".into()));
+    /// assert_eq!(script.run_as_script().unwrap().code(), Some(7));
+    /// ```
+    pub fn run_as_script(&self) -> io::Result<ExitStatus> {
+        Command::new("sh").arg("-c").arg(self.lines.join("\n")).status()
+    }
 }
 
 
