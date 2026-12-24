@@ -273,6 +273,62 @@ fn a_lock_that_cannot_be_opened_is_a_failure_and_not_an_absence() {
 }
 
 #[test]
+fn a_step_whose_program_is_named_like_shell_syntax_is_still_that_program_in_its_line() {
+    use std::os::unix::fs::PermissionsExt;
+    // programs named `if` and `time`, each writing its first word into the file named by its second
+    let dir = folder("syntax");
+    for name in ["if", "time", "namespace"] {
+        let program = dir.join(name);
+        std::fs::write(&program, "#!/bin/sh\nprintf '%s' \"$1\" > \"$2\"\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    for (name, word) in [("if", "a b"), ("time", "--level=2"), ("namespace", "a b")] {
+        let out = dir.join(format!("{name}.out"));
+        let chain = CommandChain::new().then(Argv(name, vec![word.into(), out.clone().into()], &[0]));
+        let line = chain.snapshot().steps[0].clone();
+        let path = format!("{}:/usr/bin:/bin", text(&dir));
+        for shell in ["/bin/sh", "/bin/dash", "/bin/bash", "/bin/zsh", "/bin/ksh"].into_iter().filter(|shell| std::path::Path::new(shell).exists()) {
+            let _ = std::fs::remove_file(&out);
+            let ran = std::process::Command::new(shell).arg("-c").arg(&line).env("PATH", &path).output().unwrap();
+            assert!(ran.status.success(), "{shell} refused `{line}`: {}", String::from_utf8_lossy(&ran.stderr));
+            assert_eq!(std::fs::read_to_string(&out).unwrap(), word, "{shell} read `{line}`");
+        }
+    }
+    // a word that is not first is quoted as before
+    let chain = CommandChain::new().then(Argv("ls", vec!["--color=auto".into(), "a b".into(), "".into()], &[0]));
+    assert_eq!(chain.snapshot().steps, ["ls '--color=auto' 'a b' ''"]);
+}
+
+#[test]
+fn a_log_that_cannot_be_written_is_told_before_anything_runs() {
+    let dir = folder("log");
+    let (ran, log) = (dir.join("ran"), dir.join("no-such-dir/chain.log"));
+    let touch = || Argv("touch", vec![ran.clone().into()], &[0]);
+    let error = CommandChain::new().then(touch()).log_to_file(text(&log)).run().unwrap_err();
+    assert!(!ran.exists(), "the step ran, and the error says nothing of it");
+    assert!(matches!(&error, CommandError::Io(e) if e.kind() == std::io::ErrorKind::NotFound));
+    assert_eq!(error.to_string(), format!("IO error: could not open the log {}: No such file or directory (os error 2)", log.display()));
+
+    // a dry run writes no log and does not look for one
+    CommandChain::new().then(touch()).log_to_file(text(&log)).dry_run().run().unwrap();
+    // a log that can be written has a line for each step that succeeded, after what it held
+    let log = dir.join("chain.log");
+    std::fs::write(&log, "before\n").unwrap();
+    CommandChain::new().then(touch()).then(Argv("false", vec![], &[0])).log_to_file(text(&log)).run().unwrap_err();
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), format!("before\n[EXEC] touch {}\n", ran.display()));
+}
+
+#[test]
+fn a_step_that_cannot_be_started_is_named() {
+    let error = CommandChain::new().then(Argv("no-such-program", vec!["a b".into()], &[0])).run().unwrap_err();
+    assert_eq!(error.to_string(), "IO error: could not run `no-such-program a b`: No such file or directory (os error 2)");
+    // under the text the system's own error, by the published xccute_runtime too
+    let CommandError::Io(io) = &error else { panic!("{error:?}") };
+    let system = io.get_ref().and_then(|named| named.source()).and_then(|e| e.downcast_ref::<std::io::Error>()).unwrap();
+    assert_eq!(system.raw_os_error(), Some(2));
+}
+
+#[test]
 fn two_steps_that_are_walked_under_one_name_are_found_before_anything_runs() {
     let line = CommandPreview::new("true".into(), Vec::new());
     let held = || Hold::new("restart", xccute::LockFile::new("/no/such/lock"), LineChain::new("in").then("stop", &line, ExitStatusPolicy::new()));

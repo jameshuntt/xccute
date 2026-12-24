@@ -1,5 +1,5 @@
 use ed25519_dalek::Signer;
-use std::{collections::BTreeMap, fs};
+use std::{collections::BTreeMap, fs, io::Write};
 
 use chrono::Utc;
 use ed25519_dalek::{Signature, SigningKey, Verifier, VerifyingKey};
@@ -61,20 +61,27 @@ impl CommandChain {
     /// was called with its line; nothing after it runs. A dry run prints the
     /// lines and runs nothing.
     ///
-    /// Each step is printed before it runs. The log file gets a line for each
-    /// step that succeeded, not for the one that failed.
+    /// Each step is printed before it runs; when nobody reads stdout any more a
+    /// real run goes on without it, and a dry run, which is only its text, is
+    /// an error. The log file gets a line for each step that succeeded, not for
+    /// the one that failed; one that cannot be opened is an error before the
+    /// first step runs.
     pub fn run(&self) -> Result<(), CommandError> {
+        if let (Some(path), false, false) = (&self.log_file, self.dry_run, self.steps.is_empty()) {
+            open_log(path)?;
+        }
         for step in &self.steps {
             let cmd = step.command.build();
-            println!("[EXEC] {}", cmd); // eventually support logging levels
-            
+            // not `println!`, which panics when nobody reads stdout
+            let mut out = std::io::stdout();
             if self.dry_run {
-                println!("[DRY RUN] {}", cmd);
+                writeln!(out, "[EXEC] {cmd}\n[DRY RUN] {cmd}").map_err(|e| named(format!("could not print the dry run of `{cmd}`"), e))?;
                 continue;
             }
 
+            let _ = writeln!(out, "[EXEC] {cmd}"); // eventually support logging levels
             if let Some(ref ctx) = self.context {
-                println!("\n# === {} ===", ctx);
+                let _ = writeln!(out, "\n# === {ctx} ===");
             }
 
             // the command's own process: a shell line through `sh -c`, an argv
@@ -93,21 +100,13 @@ impl CommandChain {
                     if let Some(ref handler) = self.on_error {
                         handler(&cmd);
                     }
-                    return Err(CommandError::Io(e));
+                    return Err(named(format!("could not run `{cmd}`"), e));
                 }
             }
 
-            if let Some(ref log_path) = self.log_file {
-                use std::fs::OpenOptions;
-                use std::io::Write;
-            
-                let mut file = OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(log_path)?;
-            
-                writeln!(file, "[EXEC] {}", cmd)?;
-            }            
+            if let Some(ref path) = self.log_file {
+                writeln!(open_log(path)?, "[EXEC] {cmd}").map_err(|e| named(format!("`{cmd}` ran, and could not be written to the log {path}"), e))?;
+            }
         }
         Ok(())
     }
@@ -325,7 +324,11 @@ impl CommandStep {
         }
         std::iter::once(process.get_program())
             .chain(process.get_args())
-            .map(|word| shell_word(&word.to_string_lossy()))
+            .enumerate()
+            .map(|(at, word)| {
+                let word = word.to_string_lossy();
+                if at == 0 && RESERVED.contains(&word.as_ref()) { quoted(&word) } else { shell_word(&word) }
+            })
             .collect::<Vec<_>>()
             .join(" ")
     }
@@ -339,8 +342,49 @@ fn shell_word(word: &str) -> String {
     if plain {
         word.to_owned()
     } else {
-        format!("'{}'", word.replace('\'', r"'\''"))
+        quoted(word)
     }
+}
+
+fn quoted(word: &str) -> String {
+    format!("'{}'", word.replace('\'', r"'\''"))
+}
+
+/// The words a shell reads as its own, not as a program, when they lead a line
+/// unquoted. xccute_contract's `CommandPreview::shell_line` has the same list;
+/// no published version of it has that yet.
+const RESERVED: &[&str] = &[
+    "case", "coproc", "do", "done", "elif", "else", "end", "esac", "fi", "for", "foreach", "function", "if", "in", "namespace",
+    "nocorrect", "repeat", "select", "then", "time", "until", "while",
+];
+
+/// The log at `path`, made when it is not there, written at its end.
+fn open_log(path: &str) -> Result<fs::File, CommandError> {
+    fs::OpenOptions::new().create(true).append(true).open(path).map_err(|e| named(format!("could not open the log {path}"), e))
+}
+
+/// What an operating system error happened to, and the error.
+#[derive(Debug)]
+struct Named {
+    what: String,
+    source: std::io::Error,
+}
+
+impl std::fmt::Display for Named {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.what, self.source)
+    }
+}
+
+impl std::error::Error for Named {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+/// `source` under what it happened to: the same kind, the system's error its source.
+fn named(what: String, source: std::io::Error) -> CommandError {
+    CommandError::Io(std::io::Error::new(source.kind(), Named { what, source }))
 }
 
 pub fn chain_from_toml(toml: &str) -> Result<CommandChain, Box<dyn std::error::Error>> {

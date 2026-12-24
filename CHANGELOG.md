@@ -8,6 +8,9 @@
 
 - `CommandChain::run` ran `sh -c` over every step's display text, so a word of an argv command (`x; touch y`) was run as shell. each step runs as its own process, and is accepted by its own `ok_codes`, not by 0 alone.
 - a snapshot kept an argv command's unquoted words, so `restore` had the same fault. it keeps a line quoted for the shell; shell lines are kept as they are, and a word that needs no quotes looks as before.
+- a step whose program is named like shell syntax (`if`, `time`) was written bare into the snapshot's line, and the shell refused it. it is quoted.
+- a chain, a dry run and a script panicked when nobody read their stdout or stderr any more. a run goes on; a dry run is an `Io` error.
+- a log file that could not be opened was an error after the first step had run, and named neither. it is opened before the first step, and the error names it. a program that could not be started is named too.
 - `CommandChainSnapshot::verify` was false for every snapshot, since `with_hash` hashed the hash as well. the hashes `new` and `save_snapshot` write are unchanged, and verify.
 - `CommandChainSnapshot::load` panicked on a file that is not a snapshot. it is `InvalidData`.
 - `sign_snapshot` and `verify_snapshot` panicked on a key or a signature of another size, and `verify_snapshot` on the very bytes `sign_snapshot` gives, since it wanted their hex. it takes both, and anything else is `false`; so is a file that cannot be read, which was read as an empty one.
@@ -32,7 +35,7 @@
 
 ### proof
 
-- tests/chain_truth.rs and tests/script_truth.rs: 16 of their tests failed on 0.3.1. tests/older_surface.rs: nested commands, hand-written subcommands, presets and the TOML chain, which no test had run.
+- tests/chain_truth.rs, tests/script_truth.rs and tests/closed_output.rs: 24 of their tests failed before their correction. tests/older_surface.rs: nested commands, hand-written subcommands, presets and the TOML chain, which no test had run.
 
 ## 0.3.1 (2026-10-19)
 
