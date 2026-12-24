@@ -1,0 +1,13 @@
+readme {
+  example "chain"
+  guarantee {
+    text "An argv command in a chain never meets a shell."
+    test "tests/chain_truth.rs::an_argv_command_in_a_chain_never_meets_a_shell"
+  }
+  guarantee {
+    text "A snapshot verifies until it is changed."
+    test "tests/chain_truth.rs::a_snapshot_verifies_until_it_is_changed"
+  }
+  limitation "A shell string is joined by spaces and run by `sh -c`: its values are shell syntax."
+  limitation "No command has a timeout, and a process a command leaves behind is not ended."
+}

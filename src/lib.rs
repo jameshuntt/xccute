@@ -37,3 +37,8 @@ pub use shell_scripts::ScriptBuilder;
 pub use snapshot::CommandChainSnapshot;
 pub use subcommand::{ShellProgram, ShellSubCommand};
 pub use toml_loader::from_config;
+
+/// The guide's examples, compiled and run.
+#[cfg(doctest)]
+#[doc = include_str!("../GUIDE.md")]
+struct Guide;
