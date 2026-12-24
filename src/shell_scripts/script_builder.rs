@@ -1,5 +1,5 @@
 use crate::ShellCommand;
-use std::fs::{OpenOptions, read_to_string};
+use std::fs::read_to_string;
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::{Command, ExitStatus};
@@ -59,7 +59,8 @@ impl ScriptBuilder {
 
     /// Adds the lines to the file at `file_path`, after what it holds (before
     /// it with [`ScriptBuilder::prepend`]), an empty line between; a file that
-    /// is not there is made. The file is written in place: a write that fails
+    /// is not there is made. What the file held stays as it was, its line
+    /// endings too. The file is written in place: a write that fails
     /// part way leaves it cut short.
     pub fn write(&self) -> io::Result<()> {
         let path = Path::new(&self.file_path);
@@ -69,31 +70,25 @@ impl ScriptBuilder {
             String::new()
         };
 
-        let old_lines: Vec<String> = existing.lines().map(str::to_owned).collect();
         let mut new_lines = self.lines.clone();
         if self.dedupe {
             // only what is added is looked at: the file's own lines stay, a
             // second `fi` among them
-            let mut seen: std::collections::HashSet<String> = old_lines.iter().cloned().collect();
+            let mut seen: std::collections::HashSet<String> = existing.lines().map(str::to_owned).collect();
             new_lines.retain(|line| seen.insert(line.clone()));
         }
 
-        // an empty line between the two, when there are two
-        let between = (!old_lines.is_empty() && !new_lines.is_empty()).then(String::new);
-        let (first, second) = if self.prepend { (new_lines, old_lines) } else { (old_lines, new_lines) };
-        let final_lines: Vec<String> = first.into_iter().chain(between).chain(second).collect();
-
-        let mut file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .open(path)?;
-
-        for line in &final_lines {
-            writeln!(file, "{}", line)?;
+        // the file's own text byte for byte, ended when its last line was not
+        let mut held = existing;
+        if !held.is_empty() && !held.ends_with('\n') {
+            held.push('\n');
         }
+        let added: String = new_lines.iter().flat_map(|line| [line.as_str(), "\n"]).collect();
 
-        Ok(())
+        // an empty line between the two, when there are two
+        let between = if held.is_empty() || added.is_empty() { "" } else { "\n" };
+        let (first, second) = if self.prepend { (&added, &held) } else { (&held, &added) };
+        std::fs::write(path, [first, between, second].concat())
     }
 
     pub fn add_commands<T: ShellCommand>(mut self, cmds: Vec<T>) -> Self {
@@ -164,7 +159,9 @@ impl ScriptBuilder {
                 .status()?;
     
             if !status.success() {
-                eprintln!("Command failed: {}", trimmed);
+                // `eprintln!` panics when nobody reads stderr, and the rest
+                // would not run
+                let _ = writeln!(io::stderr(), "Command failed: {trimmed}");
             }
         }
         Ok(())

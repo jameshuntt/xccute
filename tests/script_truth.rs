@@ -14,6 +14,31 @@ fn folder(name: &str) -> PathBuf {
 }
 
 #[test]
+fn what_a_file_held_stays_byte_for_byte() {
+    let file = folder("held").join("profile");
+    for held in ["a\r\nb\r\n", "a\r\nb", "a\n\n\n", "\n", "a\rb\n", "a\n\u{202e}b\u{0}\n"] {
+        let ended = if held.ends_with('\n') { held.to_owned() } else { format!("{held}\n") };
+        let add = || ScriptBuilder::new(file.display().to_string()).add_line("new");
+        let written = |builder: ScriptBuilder| {
+            std::fs::write(&file, held).unwrap();
+            builder.write().unwrap();
+            std::fs::read_to_string(&file).unwrap()
+        };
+        assert_eq!(written(add()), format!("{ended}\nnew\n"), "{held:?}");
+        assert_eq!(written(add().prepend()), format!("new\n\n{ended}"), "{held:?}");
+        assert_eq!(written(ScriptBuilder::new(file.display().to_string())), ended, "{held:?}");
+        // a line the file has, whatever ends it there, is not added again
+        if held.starts_with("a\r\n") {
+            assert_eq!(written(ScriptBuilder::new(file.display().to_string()).add_line("a").dedupe_lines()), ended, "{held:?}");
+        }
+    }
+    // bytes that are not text are refused, and stay
+    std::fs::write(&file, b"\xff\n").unwrap();
+    assert!(ScriptBuilder::new(file.display().to_string()).add_line("new").write().is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"\xff\n");
+}
+
+#[test]
 fn a_line_runs_as_it_is_written() {
     let dir = folder("runs");
     let out = |name: &str| dir.join(name).display().to_string();

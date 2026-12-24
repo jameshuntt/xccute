@@ -16,6 +16,7 @@
 - a hold whose lines could not go on (a jump to a step that is not there) left out the rollback. it is walked.
 - `ScriptBuilder::run` put each line in double quotes inside another `sh -c`, so `$x` was read by the wrong shell and a `"` ended the line. the line runs as it is.
 - `ScriptBuilder::write` with `dedupe_lines` removed the repeated lines of the file it wrote into (the second `fi` of a shell profile). the file's own lines stay, and writing twice adds nothing.
+- `ScriptBuilder::write` turned the line endings of the file it added to (`\r\n`) into `\n`. what the file held stays byte for byte.
 - a new script began with an empty line, before its `#!`. it begins with its first line.
 - a line break in a comment or a section title began a line that runs. it stays a comment.
 - a stage written `[stages.remote.add]` was not found and its values were dropped; `path` words that are not strings were dropped. the first is read, the second is an error. a config without `program` is `MissingStage`.
