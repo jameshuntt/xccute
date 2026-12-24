@@ -575,10 +575,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "test-spec-contract"
-version = "0.1.0"
-
-[[package]]
 name = "toml"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -767,7 +763,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "simple_impl_derive",
- "test-spec-contract",
  "toml",
  "xccute_commands",
  "xccute_contract",
