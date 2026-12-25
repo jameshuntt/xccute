@@ -11,13 +11,21 @@ use sha2::{Digest, Sha256};
 /// Puts a whole file at `path`: a new file beside it, renamed over it, so nobody reads half a
 /// snapshot and a write that fails leaves the old one. The permissions of a replaced file stay, and
 /// so does a link at `path`: the file it leads to is replaced. What is no file (`/dev/stdout`, a
-/// pipe) is written into.
+/// pipe) is written into. So is an old file that may be written in a directory that lets nothing be
+/// put in its place. An old file that may not be written is refused, whatever its directory allows.
 pub(crate) fn write_whole(path: &str, bytes: &[u8]) -> std::io::Result<()> {
     static COUNT: AtomicU64 = AtomicU64::new(0);
     let path = behind_links(Path::new(path))?;
     let old = std::fs::symlink_metadata(&path).ok();
     if old.as_ref().is_some_and(|meta| !meta.is_file()) {
         return File::options().write(true).open(&path)?.write_all(bytes);
+    }
+    // the right to replace a file is its directory's; the right to change it is its own
+    // closed again before the rename: a system may not replace a file that is open
+    let open = || File::options().write(true).open(&path);
+    let replaces = old.is_some();
+    if replaces {
+        open()?;
     }
     let count = COUNT.fetch_add(1, Ordering::Relaxed);
     let beside = path.with_file_name(format!(".snapshot-{}-{count}", std::process::id()));
@@ -30,10 +38,15 @@ pub(crate) fn write_whole(path: &str, bytes: &[u8]) -> std::io::Result<()> {
         file.sync_all()?;
         std::fs::rename(&beside, &path)
     })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&beside);
+    let Err(error) = written else { return Ok(()) };
+    let _ = std::fs::remove_file(&beside);
+    if !replaces || error.kind() != std::io::ErrorKind::PermissionDenied {
+        return Err(error);
     }
-    written
+    let mut file = open()?;
+    file.set_len(0)?;
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 /// What a write to `path` would reach: `path`, or what the links there lead to. It may be missing.
@@ -96,6 +109,13 @@ impl CommandChainSnapshot {
         self.hash = format!("{:x}", hash);
         self
     }
+    /// Writes the snapshot to `path` as JSON.
+    ///
+    /// It takes the place of an old file whole, by a rename: a reader or an interrupted save never
+    /// has half of it, and another hard link to the old file keeps the old snapshot. Where the
+    /// directory allows no new file and the old one may be written, it is written into the old file,
+    /// and an interrupted save can leave a part. An old file that may not be written is
+    /// `PermissionDenied`.
     pub fn save(&self, path: &str) -> std::io::Result<()> {
         let json = serde_json::to_string_pretty(self).unwrap();
         write_whole(path, json.as_bytes())
