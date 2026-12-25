@@ -21,10 +21,12 @@ pub(crate) fn write_whole(path: &str, bytes: &[u8]) -> std::io::Result<()> {
         return File::options().write(true).open(&path)?.write_all(bytes);
     }
     // the right to replace a file is its directory's; the right to change it is its own
-    let in_place = match &old {
-        Some(_) => Some(File::options().write(true).open(&path)?),
-        None => None,
-    };
+    // closed again before the rename: a system may not replace a file that is open
+    let open = || File::options().write(true).open(&path);
+    let replaces = old.is_some();
+    if replaces {
+        open()?;
+    }
     let count = COUNT.fetch_add(1, Ordering::Relaxed);
     let beside = path.with_file_name(format!(".snapshot-{}-{count}", std::process::id()));
     let written = (|| {
@@ -38,14 +40,13 @@ pub(crate) fn write_whole(path: &str, bytes: &[u8]) -> std::io::Result<()> {
     })();
     let Err(error) = written else { return Ok(()) };
     let _ = std::fs::remove_file(&beside);
-    match in_place {
-        Some(mut file) if error.kind() == std::io::ErrorKind::PermissionDenied => {
-            file.set_len(0)?;
-            file.write_all(bytes)?;
-            file.sync_all()
-        }
-        _ => Err(error),
+    if !replaces || error.kind() != std::io::ErrorKind::PermissionDenied {
+        return Err(error);
     }
+    let mut file = open()?;
+    file.set_len(0)?;
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 /// What a write to `path` would reach: `path`, or what the links there lead to. It may be missing.
