@@ -1,13 +1,6 @@
 # Changelog
 
-## 0.3.2 (unreleased)
-
-### Added
-
-- `Debug` for `CommandChain`, `CommandStep`, `NestedCommand`, `NestedRegistry`, `StageFactory`,
-  `CommandPreset`, `CommandRegistry` and `Preset`. They print names, settings and counts, and no
-  command's text.
-
+## 0.3.2 (2026-12-27)
 
 `CommandChain` ran an argv command as shell text, a snapshot never verified, and a script builder's `run` mangled what it ran. they are corrected here, each with a test that failed before.
 
@@ -32,7 +25,7 @@
 - a line break in a comment or a section title began a line that runs. it stays a comment.
 - a stage written `[stages.remote.add]` was not found and its values were dropped; `path` words that are not strings were dropped. the first is read, the second is an error. a config without `program` is `MissingStage`.
 - script_configs/git_full_extractor.toml used a `git` step this crate does not have, and could not be read.
-- `CommandChainSnapshot::save`, `save_snapshot` and `save_snapshot2` put a whole new file in the place of the old one, which keeps its permissions, and a link at the path stays; a write that is interrupted leaves the old snapshot. They wrote into the old file. where the directory allows no new file, they still write into the old one; an old file that may not be written is refused, as before. another hard link to the old file keeps the old snapshot. tests/snapshot_places.rs.
+- `CommandChainSnapshot::save`, `save_snapshot` and `save_snapshot2` put a whole new file in the place of the old one, which keeps its permissions, and a link at the path stays; a write that is interrupted leaves the old snapshot. They wrote into the old file. where the directory allows no new file, they still write into the old one; an old file that may not be written is refused, as before. another hard link to the old file keeps the old snapshot. the new file has the old one's permissions before it has any content. tests/snapshot_places.rs.
 - The message of `ConfigError` has no line ends behind it.
 
 ### what's new
@@ -42,6 +35,9 @@
 - `CommandPreset::try_run` and `missing`: the required names, looked at.
 - `CommandStep::shell_text`; `Display` and `std::error::Error` for `ConfigError`.
 - the README has a chain with a failure, and says what a snapshot's hash is worth.
+- `Debug` for `CommandChain`, `CommandStep`, `NestedCommand`, `NestedRegistry`, `StageFactory`,
+  `CommandPreset`, `CommandRegistry` and `Preset`. They print names, settings and counts, and no
+  command's text.
 
 ### proof
 

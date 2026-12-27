@@ -6,7 +6,7 @@ Typed shell commands for Rust: builders for the commands people run, argv comman
 | | |
 | --- | --- |
 | Kind | library |
-| Version | 0.3.1 |
+| Version | 0.3.2 |
 | Minimum Rust | 1.89 |
 | `no_std` | no |
 | Unsafe code | forbidden: `#![forbid(unsafe_code)]` |
@@ -18,7 +18,7 @@ Typed shell commands for Rust: builders for the commands people run, argv comman
 
 ```toml
 [dependencies]
-xccute = "0.3.1"
+xccute = "0.3.2"
 ```
 
 ## Example
@@ -63,12 +63,12 @@ Command exited with code: Some(3)
 
 | Kind | Names |
 | --- | --- |
-| Modules | 121 |
+| Modules | 120 |
 | Traits | `CommandPreviewPolicy`, `CompositeArgvPart`, `CompositeShellCommand`, `CompositeShellRoot`, `DynStageFactory`, `Holdable`, `OutputExt`, `RootableCompositeSurface`, `RootableSubCommand`, `RuntimeCommand`, `ShellCommand`, `ShellFragment`, `ShellSubCommand`, `StageDecl`, `ValidatedCommand`, `ValidatedCompositeShellCommand`, `XccuteArrangedCommand`, `XccutePolicyMetadata`, `contract::CommandHelp`, `contract::RootableNestedCommand`, `contract::RootableNestedSurface` |
-| Structs | 152 |
+| Structs | 145 |
 | Enums | 32 |
 | Type aliases | `CommandPolicyResult`, `CommandValidationResult`, `LinkBuilder`, `PresetTemplate`, `RuntimeConnectorResult`, `RuntimeDecisionGuideResult`, `RuntimeExecutionGateResult`, `RuntimeMaterialVerificationResult`, `RuntimeObservationResult`, `RuntimePlanTransitionResult`, `command_chain::ErrorHandler`, `decisions::DecisionContextPackResult`, `decisions::DecisionContextRequestResult`, `decisions::DecisionGuideTemplateResult`, `decisions::DecisionRunbookJournalResult`, `decisions::DecisionRunbookRecordResult`, `decisions::DecisionRunbookTemplateResult` |
-| Functions | `command_chain::chain_from_toml`, `contract::shell_word`, `decisions::awk_observation_tool`, `decisions::builtin_observation_tools`, `decisions::find_observation_tool`, `decisions::grep_observation_tool`, `decisions::observation_tool_by_id`, `decisions::pgrep_observation_tool`, `decisions::ps_observation_tool`, `decisions::sed_observation_tool`, `decisions::stat_observation_tool`, `from_config`, `hold::how_long`, `run_line` |
+| Functions | `command_chain::chain_from_toml`, `decisions::awk_observation_tool`, `decisions::builtin_observation_tools`, `decisions::find_observation_tool`, `decisions::grep_observation_tool`, `decisions::observation_tool_by_id`, `decisions::pgrep_observation_tool`, `decisions::ps_observation_tool`, `decisions::sed_observation_tool`, `decisions::stat_observation_tool`, `from_config`, `hold::how_long`, `run_line` |
 | Constants and statics | `timing::HOLD_RETRY_BACKOFF`, `timing::HOLD_TIMEOUT`, `timing::TIMING` |
 
 ## Errors
@@ -81,18 +81,6 @@ Command exited with code: Some(3)
 | `CommandError` | `Io`, `NonZeroExit`, `ExitFailure`, `ExecutionFailed` |
 | `CommandExecutionError` | `Validation`, `Io` |
 | `ConfigError` | `MissingStage`, `UnknownStage`, `Toml` |
-| `RuntimeConnectorError` | `OperationNotInPlan`, `ObservationCallMismatch`, `Transition` |
-| `RuntimeDecisionGuideError` | `ObservationPlanDigestMismatch`, `EvidencePlanDigestMismatch`, `MissingRequiredQuestions` |
-| `RuntimeExecutionGateError` | `PlanDigestMismatch`, `ManifestDigestMismatch`, `MaterialVerification`, `MaterialContractNotSatisfied` |
-| `RuntimeMaterialVerificationError` | `Io` |
-| `RuntimeObservationError` | `RequirementOperationMismatch`, `PlanDigestMismatch`, `EvidencePlanDigestMismatch`, `MissingRequiredObservations` |
-| `RuntimePlanTransitionError` | `UnknownOperation`, `UnknownJumpTarget` |
-| `decisions::DecisionContextPackError` | `EmptyReplaySelection`, `ReplayRangeOutOfBounds`, `SourceRunbookMismatch` |
-| `decisions::DecisionContextRequestError` | `NoActiveQuestionsInContextPack`, `EmptyQuestionSelection`, `QuestionNotInContext`, `DuplicateQuestionSelection`, `MinimumObservationCountUnsatisfied` |
-| `decisions::DecisionGuideTemplateError` | `MissingRequiredPathQuestions`, `MissingRequiredPathOperations`, `UnexpectedRequiredQuestion` |
-| `decisions::DecisionRunbookJournalError` | `EntryIndexMismatch`, `PreviousEntryDigestMismatch`, `DuplicateRecordDigest` |
-| `decisions::DecisionRunbookRecordError` | `ExpectedObservationOnlyRunbook`, `ExpectedConnectorExecutionRunbook`, `ObservationOnlyRunbookHasConnectorCall`, `ConnectorExecutionRunbookMissingConnectorCall`, `GuideContextMismatch`, `ObservationPlanContextMismatch`, `AcknowledgedContextMismatch`, `ConnectorCallMismatch`, `AcknowledgedTransitionMismatch`, `ObservationReceiptPlanMismatch`, `ObservationReceiptExecutionMismatch`, `TraceIsEmpty`, `TraceExecutionMismatch`, `TraceObservationMismatch` |
-| `decisions::DecisionRunbookTemplateError` | `Guide`, `MissingConnectorForExecution`, `UnexpectedConnectorForObservationOnly`, `StartOperationNotInPlan`, `MaterialContractPlanMismatch`, `MaterialContractManifestMismatch`, `Connector` |
 
 ## Guarantees
 

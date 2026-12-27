@@ -49,19 +49,15 @@ fn a_snapshot_line_is_read_by_every_shell_as_the_words_it_was_made_of() {
         // the facade's snapshot text
         let chain = CommandChain::new().then(CommandSpec::new("printf").args(args.clone()));
         let line = chain.snapshot().steps[0].clone();
-        // the contract's line
-        let preview = CommandPreview::of("printf", args.clone());
-        let shell_line = preview.shell_line().expect("no NUL, all UTF-8");
         for shell in shells() {
             assert_eq!(words_of(shell, &line), expected, "{shell}: {line:?}");
-            assert_eq!(words_of(shell, &shell_line), expected, "{shell}: {shell_line:?}");
-            cases += 2 * chunk.len();
+            cases += chunk.len();
         }
         // and the chain restored from the snapshot runs the same line
         let restored = CommandChain::restore(&chain.snapshot());
         assert_eq!(restored.snapshot().steps, chain.snapshot().steps);
     }
-    assert!(cases >= 2 * WORDS.len());
+    assert!(cases >= WORDS.len());
 }
 
 #[test]
@@ -84,21 +80,14 @@ fn a_program_with_the_name_of_a_shell_word_is_run_as_a_program() {
         let expected = format!("ran:{name}:arg");
         let chain = CommandChain::new().then(CommandSpec::new(name).arg("arg"));
         let facade = chain.snapshot().steps[0].clone();
-        let contract = CommandPreview::of(name, ["arg"]).shell_line().unwrap();
         for shell in shells() {
-            // zsh takes `noglob` as a word in front of a command also when it is quoted, as every
-            // shell takes the name of a builtin: no quoting makes a program of it.
-            if shell.ends_with("zsh") && name == "noglob" {
+            // the snapshot's line is for a POSIX shell; zsh has words of its own
+            if shell.ends_with("zsh") {
                 continue;
             }
-            // The facade promises a POSIX shell; the contract's line names zsh's words too.
-            let lines: &[(&str, &String)] =
-                if shell.ends_with("zsh") { &[("contract", &contract)] } else { &[("facade", &facade), ("contract", &contract)] };
-            for (which, line) in lines {
-                let out = Command::new(shell).arg("-c").arg(line.as_str()).env("PATH", &path_var).output().unwrap();
-                if out.stdout != expected.as_bytes() {
-                    faults.push(format!("{which} {shell} -c {line:?}: {:?} {:?}", String::from_utf8_lossy(&out.stdout), out.status.code()));
-                }
+            let out = Command::new(shell).arg("-c").arg(&facade).env("PATH", &path_var).output().unwrap();
+            if out.stdout != expected.as_bytes() {
+                faults.push(format!("{shell} -c {facade:?}: {:?} {:?}", String::from_utf8_lossy(&out.stdout), out.status.code()));
             }
         }
     }

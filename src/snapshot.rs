@@ -31,10 +31,11 @@ pub(crate) fn write_whole(path: &str, bytes: &[u8]) -> std::io::Result<()> {
     let beside = path.with_file_name(format!(".snapshot-{}-{count}", std::process::id()));
     let written = (|| {
         let mut file = File::options().write(true).create_new(true).open(&beside)?;
-        file.write_all(bytes)?;
+        // before the bytes: a snapshot nobody else may read is never readable under its other name
         if let Some(old) = old {
             file.set_permissions(old.permissions())?;
         }
+        file.write_all(bytes)?;
         file.sync_all()?;
         std::fs::rename(&beside, &path)
     })();
